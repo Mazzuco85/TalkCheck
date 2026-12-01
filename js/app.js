@@ -24,6 +24,10 @@ const els = {
   reset: $('#btn-reset'),
   toast: $('#toast'),
   mic: $('#btn-mic'),
+  micLabel: $('#btn-mic span'),
+  lang: $('#btn-lang'),
+  micLive: $('#mic-live'),
+  micDebug: $('#mic-debug'),
   micHint: $('#mic-hint'),
   autoAdd: $('#auto-add'),
 };
@@ -185,19 +189,214 @@ els.input.addEventListener('input', () => {
   autoAddTimer = setTimeout(() => submitInput({ auto: true }), AUTO_ADD_DELAY_MS);
 });
 
-// --- Keyboard dictation ---------------------------------------------------
-// Hand speech off to the keyboard's built-in dictation: it works offline and
-// follows the keyboard's language (globe key). The `input` handler above adds
-// the text automatically once the dictation pause stops producing new words.
+// --- In-app mic (Web Speech API) ------------------------------------------
+// One tap starts ONE continuous listening session for the whole walkaround;
+// every pause in speech becomes a finding. Restarting a session for each
+// finding is what made iPhone Safari go "deaf" after the first use, so the
+// session is kept open until the user taps again or Safari ends it.
+// Browser speech recognition needs internet. Without support, the button
+// falls back to the keyboard's own dictation (works offline).
+
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const DEBUG = new URLSearchParams(location.search).has('debug'); // open with ?debug
+const PAUSE_COMMIT_MS = 1500; // silence after words → the finding is added
+const DEAF_TIMEOUT_MS = 8000; // no words at all after starting → reset
+const STOP_FALLBACK_MS = 1500; // Safari may never fire "end" after stop()
+const CORRECTION_WINDOW_MS = 4000; // late corrections update the same item
+const LANGS = { 'pt-BR': 'PT', 'en-US': 'EN' };
+
+const mic = {
+  rec: null, // current SpeechRecognition session
+  lang: 'pt-BR', // not saved: resets to PT on reload
+  committed: [], // words already turned into findings, per result index
+  items: [], // per result index: { id, from, at } of the finding it created
+  pending: null, // { index, text } heard but not yet added
+  heardAnything: false,
+  userStopped: false,
+  timers: {},
+  attempt: 0,
+  events: [],
+};
+
+function micLog(name) {
+  if (!DEBUG) return;
+  mic.events = [...mic.events, `${time(new Date())} #${mic.attempt} ${name}`].slice(-20);
+  els.micDebug.textContent = mic.events.join(' · ');
+}
+
+function clearMicTimers() {
+  Object.values(mic.timers).forEach(clearTimeout);
+  mic.timers = {};
+}
+
+function setListening(on) {
+  els.mic.classList.toggle('listening', on);
+  els.mic.setAttribute('aria-pressed', String(on));
+  els.micLabel.textContent = on ? 'Listening… tap to stop' : 'Tap and speak';
+  if (!on) els.micLive.textContent = '';
+}
+
+/**
+ * Turns result `index` into a finding. If this result was already added a
+ * moment ago (pause commit) and Safari now sends a corrected/longer version,
+ * the same item is updated instead of creating a second one.
+ */
+function commit(index, text, isFinal = false) {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const done = mic.committed[index] || 0;
+  const prev = mic.items[index];
+  const item = prev && state.items.find((it) => it.id === prev.id);
+  mic.pending = null;
+  els.micLive.textContent = '';
+
+  // Only a *final* result can be a correction; new interim words after a pause
+  // are the next finding.
+  if (isFinal && item && Date.now() - prev.at < CORRECTION_WINDOW_MS) {
+    const full = words.slice(prev.from).join(' ');
+    if (full && full !== item.text) {
+      Object.assign(item, { text: full }, parseFinding(full, state.aircraft));
+      render();
+    }
+    prev.at = Date.now();
+  } else {
+    const part = words.slice(done).join(' ');
+    if (part) {
+      addFinding(part);
+      mic.items[index] = { id: lastAdded.id, from: done, at: Date.now() };
+    }
+  }
+  mic.committed[index] = Math.max(done, words.length);
+}
+
+function flushPending() {
+  clearTimeout(mic.timers.pause);
+  if (mic.pending) commit(mic.pending.index, mic.pending.text);
+}
+
+/** Ends the session on our side, whatever Safari does. */
+function teardownMic() {
+  clearMicTimers();
+  const rec = mic.rec;
+  mic.rec = null;
+  if (rec) {
+    rec.onresult = rec.onerror = rec.onend = rec.onaudiostart = rec.onspeechstart = null;
+    try { rec.abort(); } catch { /* already stopped */ }
+  }
+  setListening(false);
+}
+
+function startMic() {
+  teardownMic();
+  const rec = new Recognition();
+  rec.lang = mic.lang;
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+
+  mic.rec = rec;
+  mic.attempt += 1;
+  mic.committed = [];
+  mic.items = [];
+  mic.pending = null;
+  mic.heardAnything = false;
+  mic.userStopped = false;
+
+  rec.onstart = () => micLog('start');
+  rec.onaudiostart = () => micLog('audiostart');
+  rec.onspeechstart = () => micLog('speechstart');
+
+  rec.onresult = (e) => {
+    mic.heardAnything = true;
+    clearTimeout(mic.timers.deaf);
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const text = e.results[i][0].transcript;
+      if (e.results[i].isFinal) {
+        micLog('final');
+        clearTimeout(mic.timers.pause);
+        commit(i, text, true);
+      } else {
+        micLog('result');
+        const fresh = text.trim().split(/\s+/).slice(mic.committed[i] || 0).join(' ');
+        els.micLive.textContent = fresh ? `🎙️ ${fresh}` : '';
+        mic.pending = { index: i, text };
+        clearTimeout(mic.timers.pause);
+        mic.timers.pause = setTimeout(flushPending, PAUSE_COMMIT_MS);
+      }
+    }
+  };
+
+  rec.onerror = (e) => {
+    micLog(`error ${e.error}`);
+    if (e.error === 'network') toast('Mic needs internet — use the keyboard mic');
+    else if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('Microphone permission denied');
+  };
+
+  rec.onend = () => {
+    micLog('end');
+    if (mic.rec !== rec) return; // a newer session already replaced this one
+    flushPending();
+    const byUser = mic.userStopped;
+    teardownMic();
+    if (!byUser) toast('Mic stopped — tap to continue');
+  };
+
+  // A session that opens the mic but never hears words is "deaf": reset it so
+  // the next tap starts clean instead of leaving the button stuck in red.
+  mic.timers.deaf = setTimeout(() => {
+    if (mic.rec !== rec || mic.heardAnything) return;
+    micLog('deaf-timeout');
+    teardownMic();
+    toast("Didn't hear anything — tap again");
+  }, DEAF_TIMEOUT_MS);
+
+  setListening(true);
+  try {
+    rec.start(); // must run inside the tap itself, or iOS blocks the mic
+  } catch {
+    micLog('start-failed');
+    teardownMic();
+    toast('Mic busy — tap again');
+  }
+}
+
+function stopMic() {
+  const rec = mic.rec;
+  if (!rec) return;
+  mic.userStopped = true;
+  flushPending();
+  try { rec.stop(); } catch { /* ignore */ }
+  mic.timers.stop = setTimeout(() => {
+    if (mic.rec === rec) teardownMic();
+  }, STOP_FALLBACK_MS);
+}
+
+function renderLang() {
+  els.lang.textContent = LANGS[mic.lang];
+  els.lang.setAttribute('aria-label', `Speech language: ${mic.lang === 'pt-BR' ? 'Portuguese' : 'English'}`);
+}
 
 let micHintTimer;
 
-els.mic.addEventListener('click', () => {
-  els.input.focus();
-  els.micHint.hidden = false;
-  clearTimeout(micHintTimer);
-  micHintTimer = setTimeout(() => (els.micHint.hidden = true), MIC_HINT_MS);
-});
+if (Recognition) {
+  els.mic.addEventListener('click', () => (mic.rec ? stopMic() : startMic()));
+  els.lang.addEventListener('click', () => {
+    mic.lang = mic.lang === 'pt-BR' ? 'en-US' : 'pt-BR';
+    renderLang();
+    toast(mic.lang === 'pt-BR' ? 'Português' : 'English');
+    if (mic.rec) startMic(); // apply the new language right away
+  });
+  renderLang();
+  els.micDebug.hidden = !DEBUG;
+} else {
+  // No speech recognition in this browser: use the keyboard's own dictation.
+  els.lang.hidden = true;
+  els.mic.addEventListener('click', () => {
+    els.input.focus();
+    els.micHint.hidden = false;
+    clearTimeout(micHintTimer);
+    micHintTimer = setTimeout(() => (els.micHint.hidden = true), MIC_HINT_MS);
+  });
+}
 
 els.list.addEventListener('click', (e) => {
   const btn = e.target.closest('.check, .delete');

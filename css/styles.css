@@ -65,10 +65,10 @@ button.danger { border-color: var(--crit); color: var(--crit); }
 .dot.cosmetic { background: var(--cosm); }
 .dot.done { background: var(--ok); opacity: .6; }
 
-/* Mic button: focuses the input so the keyboard's own dictation can be used. */
-.mic-row { margin-bottom: 10px; }
+/* Mic: one tap starts listening for the whole walkaround, another tap stops. */
+.mic-row { display: flex; gap: 8px; margin-bottom: 6px; }
 #btn-mic {
-  width: 100%;
+  flex: 1;
   min-height: 72px;
   font-size: 20px;
   font-weight: 700;
@@ -76,6 +76,22 @@ button.danger { border-color: var(--crit); color: var(--crit); }
   color: #0f172a;
   border: 0;
 }
+#btn-mic.listening { background: var(--crit); color: #fff; animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { opacity: .75; } }
+#btn-lang {
+  flex: none;
+  width: 72px; min-height: 72px;
+  font-size: 20px; font-weight: 700;
+  color: var(--accent);
+}
+#btn-lang[hidden] { display: none; }
+.mic-live { min-height: 1.4em; margin: 0 0 8px; font-size: 15px; color: var(--accent); }
+.mic-debug {
+  margin: 0 0 8px; padding: 6px 8px;
+  font: 12px/1.4 ui-monospace, Menlo, monospace; color: var(--muted);
+  border: 1px dashed var(--line); border-radius: 8px;
+}
+.mic-debug[hidden] { display: none; }
 .mic-hint { margin: 0 0 10px; font-size: 14px; color: var(--accent); }
 .mic-hint[hidden] { display: none; }
 

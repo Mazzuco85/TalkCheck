@@ -28,8 +28,11 @@
   </section>
 
   <div class="mic-row">
-    <button id="btn-mic" type="button" aria-label="Dictate with the keyboard microphone">🎙️ <span>Tap and speak</span></button>
+    <button id="btn-mic" type="button" aria-pressed="false">🎙️ <span>Tap and speak</span></button>
+    <button id="btn-lang" type="button">PT</button>
   </div>
+  <p id="mic-live" class="mic-live" aria-live="polite"></p>
+  <p id="mic-debug" class="mic-debug" hidden></p>
 
   <form id="entry-form" autocomplete="off">
     <input id="entry-input" type="text" enterkeyhint="send" autofocus

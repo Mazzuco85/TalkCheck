@@ -2,7 +2,7 @@
 
 **Hands-free, voice-based defect logging for aircraft cabin walkaround checks.**
 
-> Status: 🚧 v0.1 working — personal project, actively developed with an AI coding assistant.
+> Status: 🚧 v0.4 working — personal project, actively developed with an AI coding assistant.
 
 ---
 
@@ -16,11 +16,11 @@ I'm an aircraft maintenance technician (FAA A&P) working on widebody fleets, and
 
 ## The solution
 
-**Press, speak, release. Done.**
+**Tap once, walk the cabin, speak each finding.**
 
 TalkCheck turns a spoken finding into a structured checklist item instantly:
 
-- 🎙️ **One-button voice capture** — hold the button, describe the defect, release
+- 🎙️ **Hands-free voice capture** — one tap starts listening for the whole walkaround; every pause in speech becomes a new item (PT/EN toggle)
 - 🔢 **Automatic numbering and timestamp** for every item
 - ☑️ **Open / resolved checkbox** to track the return trip
 - 🗺️ **Cabin zone detection** from the spoken text (e.g. "row 23", "aft galley", "lav L4"), shown as a dot on a simple cabin map
@@ -66,7 +66,7 @@ tests/              unit tests for the parser
 
 - HTML, CSS and JavaScript (single-page web app)
 - Service worker for offline use ("Add to Home Screen" on iPad)
-- On-device speech recognition (iPad keyboard dictation in v1; in-browser speech model planned for true push-to-talk)
+- Web Speech API in continuous mode for the in-app mic (needs internet); keyboard dictation as the offline fallback
 - Rule-based text parsing for zone, priority and ATA chapter (no external API)
 
 ## Roadmap
@@ -77,6 +77,7 @@ tests/              unit tests for the parser
 - [ ] v1.3 — editable priority/ATA per item, larger vocabulary from real checks
 - [ ] v2 — true push-to-talk with offline in-browser speech recognition
 - [x] v0.3 — delete item, aircraft list limited to Boeing 737 / 767 / 777 / 787
+- [x] v0.4 — NATO phonetic alphabet for seats, doors, galleys and lavs; continuous in-app mic with PT/EN toggle
 - [ ] v2.1 — accurate per-aircraft cabin layouts (zones, door positions, class sections)
 
 ## Disclaimer
